@@ -84,7 +84,9 @@ ENV REPORT_RELAY_LOG_LEVEL=info               \
      REPORT_RELAY_ENABLE_EXPECT_CT=true        \
      REPORT_RELAY_ENABLE_HPKP=true
 
-COPY --chown=${B19_UID}:${B19_GID} .container/base/ /
+COPY --chown=${B19_UID}:${B19_GID} .container/base/deps/ /deps/
+COPY --chown=${B19_UID}:${B19_GID} .container/base/etc/ /etc/
+COPY .container/base/locale/ /locale/
 COPY --from=damian-buho-report-relay-builder /export /
 
 USER 0
@@ -101,7 +103,14 @@ RUN --mount=type=bind,from=fetch,source=.,target=/fetch                         
 # hadolint ignore=DL3066 # B19_UID comes from the root
 USER ${B19_UID}
 
-COPY --chown=${B19_UID}:${B19_GID} .container/user/ /
+COPY --chown=${B19_UID}:${B19_GID} .container/user/app/ /app/
+COPY .container/user/bootstrap.d/ /bootstrap.d/
+COPY .container/user/build.d/ /build.d/
+COPY .container/user/command.d/ /command.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/user/deps/ /deps/
+COPY .container/user/entrypoint.d/ /entrypoint.d/
+COPY .container/user/healthcheck.d/ /healthcheck.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/user/test.d/ /test.d/
 
 ARG M6E_VERSION
 RUN --mount=type=bind,from=fetch,source=.,target=/fetch                                             \
