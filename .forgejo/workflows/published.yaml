@@ -485,10 +485,48 @@ jobs:
           # This CELL's architecture, off the arch axis derived from the declared set.
           # One arch per call: the single-image archive is what every consumer reads.
           platform: ${{ matrix.M6E_ARCH }}
+  image-is-clean:
+    runs-on: docker
+    needs: ["image-is-built", "release-tag"]
+    if: ${{ !cancelled() && needs.image-is-built.result == 'success' && needs.release-tag.result == 'success' && (needs.release-tag.outputs.tag != '') }}
+    strategy:
+      matrix:
+        M6E_ARCH: ["amd64"]
+    env:
+      M6E_ARCH: ${{ matrix.M6E_ARCH }}
+      M6E_IMAGE_ARCHIVE: image-${{ matrix.M6E_ARCH }}-${{ github.run_id }}.tar
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4
+        if: (vars.CI_ONLY_M6E_ARCH == '' || contains(format(',{0},', vars.CI_ONLY_M6E_ARCH), format(',{0},', matrix.M6E_ARCH))) && vars.CI_SKIP_IMAGE_IS_BUILT != 'true' && vars.CI_SKIP_CONTAINER_BUILD != 'true'
+        with:
+          name: image-${{ matrix.M6E_ARCH }}-${{ github.run_id }}
+      - name: clamav-scan-tar
+        if: (vars.CI_ONLY_M6E_ARCH == '' || contains(format(',{0},', vars.CI_ONLY_M6E_ARCH), format(',{0},', matrix.M6E_ARCH))) && vars.CI_SKIP_IMAGE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
+        with:
+          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
+          version: ${{ env.M6E_TAG }}
+          run: auto-clamav tar
+          env: |-
+            M6E_ARCH=${{ matrix.M6E_ARCH }}
+            M6E_IMAGE_ARCHIVE=image-${{ matrix.M6E_ARCH }}-${{ github.run_id }}.tar
+            M6E_SHARED_CACHE=Y
+          mounts: /app/data/ci-cache/clamav-db:/app/.cache/clamav:rw
+      - uses: forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4
+        if: ${{ always() }}
+        with:
+          name: reports-image-is-clean-${{ matrix.M6E_ARCH }}-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: warn
+          overwrite: true
   image-is-published:
     runs-on: docker
-    needs: ["binaries-are-built", "container-is-verified", "documentation-passes-lint", "gpg-is-ready", "image-has-sbom", "image-is-built", "image-is-secure", "projectfile-is-ok", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-compliant", "source-is-secure", "source-is-tested", "source-passes-lint"]
-    if: ${{ !cancelled() && needs.binaries-are-built.result == 'success' && needs.container-is-verified.result == 'success' && needs.documentation-passes-lint.result == 'success' && needs.gpg-is-ready.result == 'success' && (needs.image-has-sbom.result == 'success' || (needs.image-has-sbom.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.image-is-built.result == 'success' && needs.image-is-secure.result == 'success' && needs.projectfile-is-ok.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && needs.signing-is-ready.result == 'success' && needs.source-is-compliant.result == 'success' && needs.source-is-secure.result == 'success' && needs.source-is-tested.result == 'success' && needs.source-passes-lint.result == 'success' && ((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')) }}
+    needs: ["binaries-are-built", "container-is-verified", "documentation-passes-lint", "gpg-is-ready", "image-has-sbom", "image-is-built", "image-is-clean", "image-is-secure", "projectfile-is-ok", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-clean", "source-is-compliant", "source-is-secure", "source-is-tested", "source-passes-lint"]
+    if: ${{ !cancelled() && needs.binaries-are-built.result == 'success' && needs.container-is-verified.result == 'success' && needs.documentation-passes-lint.result == 'success' && needs.gpg-is-ready.result == 'success' && (needs.image-has-sbom.result == 'success' || (needs.image-has-sbom.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.image-is-built.result == 'success' && (needs.image-is-clean.result == 'success' || (needs.image-is-clean.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.image-is-secure.result == 'success' && needs.projectfile-is-ok.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && needs.signing-is-ready.result == 'success' && (needs.source-is-clean.result == 'success' || (needs.source-is-clean.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.source-is-compliant.result == 'success' && needs.source-is-secure.result == 'success' && needs.source-is-tested.result == 'success' && needs.source-passes-lint.result == 'success' && ((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')) }}
     strategy:
       matrix:
         M6E_PUBLISH_SINK: ["kiota", "dockerhub"]
@@ -572,10 +610,10 @@ jobs:
           sink: ${{ matrix.M6E_PUBLISH_SINK }}
       - name: cosign-key-file-attest
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_ATTESTED != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_ATTEST != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-key-file-sign
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_SIGNED != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_SIGN != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-sbom-attest
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_ATTESTED != 'true' && vars.CI_SKIP_COSIGN_SBOM_ATTEST != 'true'
         uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
@@ -614,18 +652,6 @@ jobs:
         if: (vars.CI_ONLY_M6E_ARCH == '' || contains(format(',{0},', vars.CI_ONLY_M6E_ARCH), format(',{0},', matrix.M6E_ARCH))) && vars.CI_SKIP_IMAGE_IS_BUILT != 'true' && vars.CI_SKIP_CONTAINER_BUILD != 'true'
         with:
           name: image-${{ matrix.M6E_ARCH }}-${{ github.run_id }}
-      - name: clamav-scan-tar
-        if: (vars.CI_ONLY_M6E_ARCH == '' || contains(format(',{0},', vars.CI_ONLY_M6E_ARCH), format(',{0},', matrix.M6E_ARCH))) && vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
-        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
-        with:
-          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
-          version: ${{ env.M6E_TAG }}
-          run: auto-clamav tar
-          env: |-
-            M6E_ARCH=${{ matrix.M6E_ARCH }}
-            M6E_IMAGE_ARCHIVE=image-${{ matrix.M6E_ARCH }}-${{ github.run_id }}.tar
-            M6E_SHARED_CACHE=Y
-          mounts: /app/data/ci-cache/clamav-db:/app/.cache/clamav:rw
       - name: grype-scan-tar
         if: (!cancelled()) && (vars.CI_ONLY_M6E_ARCH == '' || contains(format(',{0},', vars.CI_ONLY_M6E_ARCH), format(',{0},', matrix.M6E_ARCH))) && vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_TAR != 'true'
         uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
@@ -752,7 +778,7 @@ jobs:
           run: pf-cli validate
   published:
     runs-on: docker
-    needs: ["binaries-are-built", "binaries-are-signed", "binaries-are-torrented", "binaries-torrent-is-verified", "container-is-verified", "documentation-passes-lint", "go-install-is-ok", "gpg-is-ready", "image-has-sbom", "image-is-built", "image-is-published", "image-is-secure", "image-is-seeded", "projectfile-is-ok", "projectfile-is-valid", "release-is-published", "release-notes-are-published", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-compliant", "source-is-secure", "source-is-tested", "source-passes-lint"]
+    needs: ["binaries-are-built", "binaries-are-signed", "binaries-are-torrented", "binaries-torrent-is-verified", "container-is-verified", "documentation-passes-lint", "go-install-is-ok", "gpg-is-ready", "image-has-sbom", "image-is-built", "image-is-clean", "image-is-published", "image-is-secure", "image-is-seeded", "projectfile-is-ok", "projectfile-is-valid", "release-is-published", "release-notes-are-published", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-clean", "source-is-compliant", "source-is-secure", "source-is-tested", "source-passes-lint"]
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     steps:
       - name: published verdict
@@ -770,6 +796,7 @@ jobs:
             gpg-is-ready=${{ needs.gpg-is-ready.result }}
             image-has-sbom=${{ needs.image-has-sbom.result }}
             image-is-built=${{ needs.image-is-built.result }}
+            image-is-clean=${{ needs.image-is-clean.result }}
             image-is-published=${{ needs.image-is-published.result }}
             image-is-secure=${{ needs.image-is-secure.result }}
             image-is-seeded=${{ needs.image-is-seeded.result }}
@@ -780,6 +807,7 @@ jobs:
             release-tag=${{ needs.release-tag.result }}
             runner-is-ready=${{ needs.runner-is-ready.result }}
             signing-is-ready=${{ needs.signing-is-ready.result }}
+            source-is-clean=${{ needs.source-is-clean.result }}
             source-is-compliant=${{ needs.source-is-compliant.result }}
             source-is-secure=${{ needs.source-is-secure.result }}
             source-is-tested=${{ needs.source-is-tested.result }}
@@ -938,7 +966,7 @@ jobs:
           persist-credentials: false
       - name: cosign-key-file-preflight
         if: vars.CI_SKIP_SIGNING_IS_READY != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_PREFLIGHT != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-preflight
         if: vars.CI_SKIP_SIGNING_IS_READY != 'true' && vars.CI_SKIP_COSIGN_PREFLIGHT != 'true'
         uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
@@ -948,6 +976,32 @@ jobs:
           run: auto-cosign preflight
           env: |-
             COSIGN_PASSWORD=${{ secrets.COSIGN_PASSWORD }}
+  source-is-clean:
+    runs-on: docker
+    needs: ["gpg-is-ready", "release-tag", "runner-is-ready", "signing-is-ready"]
+    if: ${{ !cancelled() && needs.gpg-is-ready.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && needs.signing-is-ready.result == 'success' && (needs.release-tag.outputs.tag != '') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: clamav-scan-source
+        if: vars.CI_SKIP_SOURCE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
+        with:
+          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
+          version: ${{ env.M6E_TAG }}
+          run: auto-clamav fs
+          env: |-
+            M6E_SHARED_CACHE=Y
+          mounts: /app/data/ci-cache/clamav-db:/app/.cache/clamav:rw
+      - uses: forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4
+        if: ${{ always() }}
+        with:
+          name: reports-source-is-clean-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: warn
+          overwrite: true
   source-is-compliant:
     runs-on: docker
     needs: ["gpg-is-ready", "release-tag", "runner-is-ready", "signing-is-ready"]
@@ -983,16 +1037,6 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: clamav-scan-source
-        if: vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
-        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
-        with:
-          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
-          version: ${{ env.M6E_TAG }}
-          run: auto-clamav fs
-          env: |-
-            M6E_SHARED_CACHE=Y
-          mounts: /app/data/ci-cache/clamav-db:/app/.cache/clamav:rw
       - name: grype-scan-source
         if: (!cancelled()) && vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_SOURCE != 'true'
         uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
