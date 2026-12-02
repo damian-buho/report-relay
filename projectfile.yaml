@@ -140,6 +140,7 @@ org:
           - port: 8080
             name: intake
             protocol: tcp
+            speaks: http
           - port: 8081
             name: admin
             path: /healthz
@@ -186,6 +187,22 @@ org:
     operating-system:
       - linux
     status: experimental
+    deploy:
+      default:
+        relay:
+          runs: relay
+          shape: scalable
+          size: small
+          offers:
+            intake:
+              port: intake
+              to: everyone
+              at: ${domain}
+            admin:
+              port: admin
+              to: operators
+          needs:
+            telemetry: internet
   report-relay: {}
 repositories:
   - role: mirror
