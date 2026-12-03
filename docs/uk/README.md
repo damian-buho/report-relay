@@ -61,30 +61,48 @@ Report Relay приймає звіти безпеки, які надсилают
 
 services:
   relay:
+    # primary ref of org.projectfile.sinks
     image: docker.io/damianbuho/report-relay:latest
+    # shape scalable ← org.projectfile.deploy.default.relay.shape
     restart: "unless-stopped"
+    # secure default; org.projectfile.bridge.compose.example.read-only: false disables
     read_only: true
+    # secure default
     cap_drop: [ALL]
+    # secure default
     security_opt: [no-new-privileges:true]
     tmpfs:
+      # a quarter of the memory, size small ← org.projectfile.deploy.default.relay.size
       - /tmp:size=256m
+      # an eighth of the memory, size small ← org.projectfile.deploy.default.relay.size
       - /run/b19:size=128m
     deploy:
       resources:
         limits:
+          # size small ← org.projectfile.deploy.default.relay.size
           cpus: "1.0"
+          # size small ← org.projectfile.deploy.default.relay.size
           memory: 1g
     healthcheck:
+      # org.projectfile.health.combined
       test: ["CMD", "healthcheck.d"]
+    # org.projectfile.health.stop-timeout plus 10s
     stop_grace_period: 30s
     ports:
+      # org.projectfile.deploy.default.relay.offers.admin, to operators
       - "127.0.0.1:8081:8081"
     labels:
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
       traefik.enable: "true"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
       traefik.http.routers.relay-intake.rule: "Host(`${DOMAIN:?DOMAIN is required}`)"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
       traefik.http.routers.relay-intake.entrypoints: "websecure"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
       traefik.http.routers.relay-intake.tls: "true"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
       traefik.http.routers.relay-intake.service: "relay-intake"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
       traefik.http.services.relay-intake.loadbalancer.server.port: "8080"
 ```
 
