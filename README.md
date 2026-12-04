@@ -90,17 +90,17 @@ services:
       # org.projectfile.deploy.default.relay.offers.admin, to operators
       - "127.0.0.1:8081:8081"
     labels:
-      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
       traefik.enable: "true"
-      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
       traefik.http.routers.relay-intake.rule: "Host(`${DOMAIN:?DOMAIN is required}`)"
-      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
       traefik.http.routers.relay-intake.entrypoints: "websecure"
-      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
       traefik.http.routers.relay-intake.tls: "true"
-      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
       traefik.http.routers.relay-intake.service: "relay-intake"
-      # org.projectfile.deploy.default.relay.offers.intake, to everyone at ${domain}
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
       traefik.http.services.relay-intake.loadbalancer.server.port: "8080"
 ```
 
