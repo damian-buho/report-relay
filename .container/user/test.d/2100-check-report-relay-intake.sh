@@ -62,6 +62,12 @@ echo "Report Relay intake answered every wire format and every guard"
 # record that arrives unlabelled is a silent failure for every dashboard, so the
 # assertion is on the labels, not merely on a line existing.
 
+# Skip the Loki half when no OTLP endpoint is set, as the service then writes to stdout
+if [ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-}" ]; then
+  b19-log warn "E2E" "$(_p "OTLP endpoint unset (OTEL_EXPORTER_OTLP_ENDPOINT=%s), skipping the Loki check" "${OTEL_EXPORTER_OTLP_ENDPOINT:-}")"
+  exit 0
+fi
+
 LOKI_URL="http://${O9S_LOKI_HOST:-o9s-loki}:${O9S_LOKI_PORT:-8080}"
 TENANT="${O9S_LOKI_TENANT_ID:-o9s}"
 MARKER="probe-$(date +%s%N)"

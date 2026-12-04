@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: report-relay\n"
-"Report-Msgid-Bugs-To: https://codeberg.org/damian-buho/report-relay/issues\n"
-"POT-Creation-Date: 2026-01-01 00:00+0000\n"
+"Report-Msgid-Bugs-To: https://github.com/damian-buho/report-relay/issues\n"
+"POT-Creation-Date: 2026-12-04 22:30+0000\n"
 "PO-Revision-Date: 2026-01-01 00:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: Ukrainian\n"
@@ -14,4 +14,50 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: .container/compile-go/build.d/compile-go/post/500-build-report-relay.sh:7
+msgid "Download modules"
+msgstr ""
+
+#: .container/compile-go/build.d/compile-go/post/500-build-report-relay.sh:10
+msgid "Build"
+msgstr ""
+
+#: .container/compile-go/build.d/compile-go/post/500-build-report-relay.sh:15
+msgid "Make directory in export"
+msgstr ""
+
+#: .container/compile-go/build.d/compile-go/post/500-build-report-relay.sh:18
+msgid "Copy %s to %s"
+msgstr ""
+
+#: .container/user/entrypoint.d/5000-start.sh:8
+msgid "Starting"
+msgstr ""
+
+#: .container/user/healthcheck.d/1100-check-report-relay-health.sh:13
+msgid "Health check failed on port %s"
+msgstr ""
+
+#: .container/user/healthcheck.d/1100-check-report-relay-health.sh:17
+msgid "Service is responsive on port %s"
+msgstr ""
+
+#: .container/user/test.d/2100-check-report-relay-intake.sh:27
+msgid "_p"
+msgstr ""
+
+#: .container/user/test.d/2100-check-report-relay-intake.sh:67
+msgid ""
+"OTLP endpoint unset (OTEL_EXPORTER_OTLP_ENDPOINT=%s), skipping the Loki check"
+msgstr ""
+
+#: .container/user/test.d/2100-check-report-relay-intake.sh:91
+msgid "marker %s reached Loki after %s attempt(s)"
+msgstr ""
+
+#: .container/user/test.d/2100-check-report-relay-intake.sh:94
+msgid "marker %s not in Loki yet, attempt %s of 30"
+msgstr ""
