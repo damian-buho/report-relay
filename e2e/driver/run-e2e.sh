@@ -18,7 +18,7 @@ CHROME_PROFILE="${TMP}/chrome-profile"
 CHROME_PORT="19222"
 fail() { echo "FATAL: $1" >&2; exit 1; }
 log() { echo "E2E: $1"; }
-cleanup() { if [ "${E2E_KEEP_LOGS:-0}" = "1" ]; then rm -rf /tmp/e2e-fail; cp -r "${TMP}" /tmp/e2e-fail; fi; kill "${RELAY_PID:-}" "${SITE_PID:-}" "${CHROME_PID:-}" 2>/dev/null || true; rm -rf "${TMP}"; }
+cleanup() { if [ "${E2E_KEEP_LOGS:-0}" = "1" ]; then rm -rf /tmp/e2e-fail; cp -R "${TMP}" /tmp/e2e-fail; fi; kill "${RELAY_PID:-}" "${SITE_PID:-}" "${CHROME_PID:-}" 2>/dev/null || true; rm -rf "${TMP}"; }
 trap cleanup EXIT
 [ "${E2E_KEEP_STACK:-0}" = "1" ] || true
 log "marker is ${MARKER}"
