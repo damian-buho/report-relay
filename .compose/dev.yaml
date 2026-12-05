@@ -49,7 +49,28 @@ services:
     volumes:
       # org.projectfile.bridge.compose.dev.volumes
       - /etc/localtime:/etc/localtime:ro
+    ports:
+      # org.projectfile.deploy.default.relay.offers.admin, to operators
+      - "127.0.0.1:8081:8081"
+    networks:
+      - default
+      # org.projectfile.bridge.compose.dev.network
+      - traefik-network
     labels:
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
+      traefik.enable: "true"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
+      traefik.http.routers.relay-intake.rule: "Host(`${DOMAIN:?DOMAIN is required}`)"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
+      traefik.http.routers.relay-intake.entrypoints: "websecure"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
+      traefik.http.routers.relay-intake.tls: "true"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
+      traefik.http.routers.relay-intake.service: "relay-intake"
+      # org.projectfile.deploy.default.relay.offers.intake, to everyone
+      traefik.http.services.relay-intake.loadbalancer.server.port: "8080"
+      # org.projectfile.bridge.compose.dev.network
+      traefik.docker.network: "traefik-network"
       # org.projectfile.bridge.compose.dev.labels
       com.docker.compose.watch: "true"
 networks:
@@ -57,4 +78,8 @@ networks:
     # org.projectfile.bridge.compose.dev.default-network.name
     name: ${M6E_NETWORK}
     # org.projectfile.bridge.compose.dev.default-network.external
+    external: true
+  # org.projectfile.bridge.compose.dev.network
+  traefik-network:
+    # org.projectfile.bridge.compose.dev.network
     external: true
