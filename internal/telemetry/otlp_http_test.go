@@ -33,7 +33,7 @@ func TestNewOTLPHTTPClientDoesNotInheritDefaultTransportTLSWeakening(t *testing.
 		},
 	}
 
-	client := newOTLPHTTPClient(time.Second, nil, nil, nil)
+	client := newOTLPHTTPClient(time.Second, nil, nil, nil, os.Getenv)
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok {
 		t.Fatalf("client.Transport type = %T, want *http.Transport", client.Transport)
@@ -64,7 +64,7 @@ func TestReadCertificateFromEnvFallsBackWhenSpecificPairIsInvalid(t *testing.T) 
 	t.Setenv("TEST_SPECIFIC_CLIENT_CERTIFICATE", invalidCertificate)
 	t.Setenv("TEST_SPECIFIC_CLIENT_KEY", invalidKey)
 
-	if _, ok := readCertificateFromEnv(certificateKeys, keyKeys); !ok {
+	if _, ok := readCertificateFromEnv(os.Getenv, certificateKeys, keyKeys); !ok {
 		t.Fatal("readCertificateFromEnv discarded a valid common pair after invalid specific settings")
 	}
 }
@@ -78,7 +78,7 @@ func TestReadCertPoolFromEnvFallsBackWhenSpecificCertificateIsInvalid(t *testing
 
 	t.Setenv("TEST_SPECIFIC_CERTIFICATE", invalidCertificate)
 	t.Setenv("TEST_CERTIFICATE", commonCertificate)
-	if readCertPoolFromEnv("TEST_SPECIFIC_CERTIFICATE", "TEST_CERTIFICATE") == nil {
+	if readCertPoolFromEnv(os.Getenv, "TEST_SPECIFIC_CERTIFICATE", "TEST_CERTIFICATE") == nil {
 		t.Fatal("readCertPoolFromEnv discarded a valid common CA after an invalid specific CA")
 	}
 }
@@ -102,7 +102,7 @@ func TestLoadOTLPTLSKeepsIndependentlyValidComponents(t *testing.T) {
 		t.Setenv("TEST_CERTIFICATE", invalidCA)
 		t.Setenv("TEST_CLIENT_CERTIFICATE", clientCertificate)
 		t.Setenv("TEST_CLIENT_KEY", clientKey)
-		rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
+		rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys, os.Getenv)
 		if rootCAs != nil {
 			t.Error("rootCAs is not nil")
 		}
@@ -118,7 +118,7 @@ func TestLoadOTLPTLSKeepsIndependentlyValidComponents(t *testing.T) {
 		t.Setenv("TEST_CERTIFICATE", clientCertificate)
 		t.Setenv("TEST_CLIENT_CERTIFICATE", clientCertificate)
 		t.Setenv("TEST_CLIENT_KEY", invalidKey)
-		rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
+		rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys, os.Getenv)
 		if rootCAs == nil {
 			t.Error("rootCAs is nil")
 		}
@@ -186,6 +186,28 @@ func TestNewOTLPMetricHTTPClientFallsBackToValidCommonTLS(t *testing.T) {
 	}
 	if len(transport.TLSClientConfig.Certificates) != 1 {
 		t.Fatalf("len(Certificates) = %d, want valid common client certificate", len(transport.TLSClientConfig.Certificates))
+	}
+}
+
+func TestNewOTLPMetricHTTPClientTrimsSpacePaddedTLSPaths(t *testing.T) {
+	clientCertificate, clientKey := writeCertificatePair(t, "client")
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", " "+clientCertificate+" ")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE", "\t"+clientCertificate+"\n")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY", " "+clientKey+" ")
+
+	client := newOTLPMetricHTTPClient(time.Second)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport type = %T, want *http.Transport", client.Transport)
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.RootCAs == nil {
+		t.Fatal("space-padded CA path was not loaded")
+	}
+	if len(transport.TLSClientConfig.Certificates) != 1 {
+		t.Fatalf("len(Certificates) = %d, want space-padded client paths loaded", len(transport.TLSClientConfig.Certificates))
 	}
 }
 

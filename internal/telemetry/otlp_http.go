@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,6 +23,7 @@ func newOTLPLogHTTPClient(timeout time.Duration) *http.Client {
 		[]string{"OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE", "OTEL_EXPORTER_OTLP_CERTIFICATE"},
 		[]string{"OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE", "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE"},
 		[]string{"OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY", "OTEL_EXPORTER_OTLP_CLIENT_KEY"},
+		os.Getenv,
 	)
 }
 
@@ -31,11 +33,16 @@ func newOTLPMetricHTTPClient(timeout time.Duration) *http.Client {
 		[]string{"OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", "OTEL_EXPORTER_OTLP_CERTIFICATE"},
 		[]string{"OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE", "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE"},
 		[]string{"OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY", "OTEL_EXPORTER_OTLP_CLIENT_KEY"},
+		trimmedEnv,
 	)
 }
 
-func newOTLPHTTPClient(timeout time.Duration, certificateKeys, clientCertificateKeys, clientKeyKeys []string) *http.Client {
-	rootCAs, certificates, tlsConfigured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
+func trimmedEnv(key string) string {
+	return strings.TrimSpace(os.Getenv(key))
+}
+
+func newOTLPHTTPClient(timeout time.Duration, certificateKeys, clientCertificateKeys, clientKeyKeys []string, readEnv func(string) string) *http.Client {
+	rootCAs, certificates, tlsConfigured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys, readEnv)
 
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
@@ -61,18 +68,18 @@ func newOTLPHTTPClient(timeout time.Duration, certificateKeys, clientCertificate
 	return &http.Client{Timeout: timeout, Transport: transport}
 }
 
-func loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys []string) (*x509.CertPool, []tls.Certificate, bool) {
-	rootCAs := readCertPoolFromEnv(certificateKeys...)
+func loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys []string, readEnv func(string) string) (*x509.CertPool, []tls.Certificate, bool) {
+	rootCAs := readCertPoolFromEnv(readEnv, certificateKeys...)
 	var certificates []tls.Certificate
-	if certificate, ok := readCertificateFromEnv(clientCertificateKeys, clientKeyKeys); ok {
+	if certificate, ok := readCertificateFromEnv(readEnv, clientCertificateKeys, clientKeyKeys); ok {
 		certificates = []tls.Certificate{certificate}
 	}
 	return rootCAs, certificates, rootCAs != nil || len(certificates) > 0
 }
 
-func readCertPoolFromEnv(keys ...string) *x509.CertPool {
+func readCertPoolFromEnv(readEnv func(string) string, keys ...string) *x509.CertPool {
 	for _, key := range keys {
-		certificatePath := os.Getenv(key)
+		certificatePath := readEnv(key)
 		if certificatePath == "" {
 			continue
 		}
@@ -84,13 +91,13 @@ func readCertPoolFromEnv(keys ...string) *x509.CertPool {
 	return nil
 }
 
-func readCertificateFromEnv(certificateKeys, keyKeys []string) (tls.Certificate, bool) {
+func readCertificateFromEnv(readEnv func(string) string, certificateKeys, keyKeys []string) (tls.Certificate, bool) {
 	for index, certificateKey := range certificateKeys {
 		if index >= len(keyKeys) {
 			break
 		}
-		certificatePath := os.Getenv(certificateKey)
-		keyPath := os.Getenv(keyKeys[index])
+		certificatePath := readEnv(certificateKey)
+		keyPath := readEnv(keyKeys[index])
 		if certificatePath == "" || keyPath == "" {
 			continue
 		}
