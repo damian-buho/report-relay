@@ -8,15 +8,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"time"
-
-	"go.opentelemetry.io/otel"
 )
 
 func newOTLPLogHTTPClient(timeout time.Duration) *http.Client {
@@ -65,42 +62,44 @@ func newOTLPHTTPClient(timeout time.Duration, certificateKeys, clientCertificate
 }
 
 func loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys []string) (*x509.CertPool, []tls.Certificate, bool) {
-	var rootCAs *x509.CertPool
+	rootCAs := readCertPoolFromEnv(certificateKeys...)
 	var certificates []tls.Certificate
-
-	if certificatePath := firstEnv(certificateKeys...); certificatePath != "" {
-		loadedRootCAs, err := readCertPool(certificatePath)
-		if err != nil {
-			otel.Handle(fmt.Errorf("failed to load TLS certificate pool from %s: %w", certificatePath, err))
-		} else {
-			rootCAs = loadedRootCAs
-		}
+	if certificate, ok := readCertificateFromEnv(clientCertificateKeys, clientKeyKeys); ok {
+		certificates = []tls.Certificate{certificate}
 	}
-
-	if certificatePath, keyPath, ok := firstCompletePair(clientCertificateKeys, clientKeyKeys); ok {
-		certificate, err := readCertificate(certificatePath, keyPath)
-		if err != nil {
-			otel.Handle(fmt.Errorf("failed to load TLS client certificate from %s and key from %s: %w", certificatePath, keyPath, err))
-		} else {
-			certificates = []tls.Certificate{certificate}
-		}
-	}
-
 	return rootCAs, certificates, rootCAs != nil || len(certificates) > 0
 }
 
-func firstCompletePair(certificateKeys, keyKeys []string) (certificatePath, keyPath string, ok bool) {
+func readCertPoolFromEnv(keys ...string) *x509.CertPool {
+	for _, key := range keys {
+		certificatePath := os.Getenv(key)
+		if certificatePath == "" {
+			continue
+		}
+		rootCAs, err := readCertPool(certificatePath)
+		if err == nil {
+			return rootCAs
+		}
+	}
+	return nil
+}
+
+func readCertificateFromEnv(certificateKeys, keyKeys []string) (tls.Certificate, bool) {
 	for index, certificateKey := range certificateKeys {
 		if index >= len(keyKeys) {
 			break
 		}
-		certificatePath = os.Getenv(certificateKey)
-		keyPath = os.Getenv(keyKeys[index])
-		if certificatePath != "" && keyPath != "" {
-			return certificatePath, keyPath, true
+		certificatePath := os.Getenv(certificateKey)
+		keyPath := os.Getenv(keyKeys[index])
+		if certificatePath == "" || keyPath == "" {
+			continue
+		}
+		certificate, err := readCertificate(certificatePath, keyPath)
+		if err == nil {
+			return certificate, true
 		}
 	}
-	return "", "", false
+	return tls.Certificate{}, false
 }
 
 func readCertPool(certificatePath string) (*x509.CertPool, error) {
@@ -152,13 +151,4 @@ func readFile(filePath string) ([]byte, error) {
 	}
 	defer func() { _ = file.Close() }()
 	return io.ReadAll(file)
-}
-
-func firstEnv(keys ...string) string {
-	for _, key := range keys {
-		if value := os.Getenv(key); value != "" {
-			return value
-		}
-	}
-	return ""
 }

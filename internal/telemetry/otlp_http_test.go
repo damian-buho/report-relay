@@ -46,54 +46,40 @@ func TestNewOTLPHTTPClientDoesNotInheritDefaultTransportTLSWeakening(t *testing.
 	}
 }
 
-func TestFirstCompletePairDoesNotMixScopes(t *testing.T) {
-	const (
-		specificCertificateKey   = "TEST_SPECIFIC_CLIENT_CERTIFICATE"
-		specificKeyKey           = "TEST_SPECIFIC_CLIENT_KEY"
-		commonCertificateKey     = "TEST_CLIENT_CERTIFICATE"
-		commonKeyKey             = "TEST_CLIENT_KEY"
-		specificCertificateValue = "specific-certificate"
-		specificKeyValue         = "specific-key"
-		commonCertificateValue   = "common-certificate"
-		commonKeyValue           = "common-key"
-	)
-	allKeys := []string{specificCertificateKey, specificKeyKey, commonCertificateKey, commonKeyKey}
-	certificateKeys := []string{specificCertificateKey, commonCertificateKey}
-	keyKeys := []string{specificKeyKey, commonKeyKey}
-	commonPair := map[string]string{commonCertificateKey: commonCertificateValue, commonKeyKey: commonKeyValue}
-
-	tests := []struct {
-		name        string
-		environment map[string]string
-		wantCert    string
-		wantKey     string
-	}{
-		{name: "complete common pair", environment: commonPair, wantCert: commonCertificateValue, wantKey: commonKeyValue},
-		{name: "incomplete specific certificate", environment: mergeEnv(commonPair, map[string]string{specificCertificateKey: specificCertificateValue}), wantCert: commonCertificateValue, wantKey: commonKeyValue},
-		{name: "incomplete specific key", environment: mergeEnv(commonPair, map[string]string{specificKeyKey: specificKeyValue}), wantCert: commonCertificateValue, wantKey: commonKeyValue},
-		{name: "complete specific pair", environment: mergeEnv(commonPair, map[string]string{specificCertificateKey: specificCertificateValue, specificKeyKey: specificKeyValue}), wantCert: specificCertificateValue, wantKey: specificKeyValue},
+func TestReadCertificateFromEnvFallsBackWhenSpecificPairIsInvalid(t *testing.T) {
+	commonCertificate, commonKey := writeCertificatePair(t, "common")
+	invalidCertificate := filepath.Join(t.TempDir(), "invalid-certificate.pem")
+	if err := os.WriteFile(invalidCertificate, []byte("not PEM"), 0o600); err != nil {
+		t.Fatalf("os.WriteFile invalid certificate: %v", err)
+	}
+	invalidKey := filepath.Join(t.TempDir(), "invalid-key.pem")
+	if err := os.WriteFile(invalidKey, []byte("not PEM"), 0o600); err != nil {
+		t.Fatalf("os.WriteFile invalid key: %v", err)
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			for _, key := range allKeys {
-				t.Setenv(key, "")
-			}
-			for key, value := range test.environment {
-				t.Setenv(key, value)
-			}
+	certificateKeys := []string{"TEST_SPECIFIC_CLIENT_CERTIFICATE", "TEST_CLIENT_CERTIFICATE"}
+	keyKeys := []string{"TEST_SPECIFIC_CLIENT_KEY", "TEST_CLIENT_KEY"}
+	t.Setenv("TEST_CLIENT_CERTIFICATE", commonCertificate)
+	t.Setenv("TEST_CLIENT_KEY", commonKey)
+	t.Setenv("TEST_SPECIFIC_CLIENT_CERTIFICATE", invalidCertificate)
+	t.Setenv("TEST_SPECIFIC_CLIENT_KEY", invalidKey)
 
-			certificatePath, keyPath, ok := firstCompletePair(certificateKeys, keyKeys)
-			if !ok {
-				t.Fatal("firstCompletePair found no complete pair")
-			}
-			if certificatePath != test.wantCert {
-				t.Errorf("certificatePath = %q, want %q", certificatePath, test.wantCert)
-			}
-			if keyPath != test.wantKey {
-				t.Errorf("keyPath = %q, want %q", keyPath, test.wantKey)
-			}
-		})
+	if _, ok := readCertificateFromEnv(certificateKeys, keyKeys); !ok {
+		t.Fatal("readCertificateFromEnv discarded a valid common pair after invalid specific settings")
+	}
+}
+
+func TestReadCertPoolFromEnvFallsBackWhenSpecificCertificateIsInvalid(t *testing.T) {
+	commonCertificate, _ := writeCertificatePair(t, "common")
+	invalidCertificate := filepath.Join(t.TempDir(), "invalid-certificate.pem")
+	if err := os.WriteFile(invalidCertificate, []byte("not PEM"), 0o600); err != nil {
+		t.Fatalf("os.WriteFile invalid certificate: %v", err)
+	}
+
+	t.Setenv("TEST_SPECIFIC_CERTIFICATE", invalidCertificate)
+	t.Setenv("TEST_CERTIFICATE", commonCertificate)
+	if readCertPoolFromEnv("TEST_SPECIFIC_CERTIFICATE", "TEST_CERTIFICATE") == nil {
+		t.Fatal("readCertPoolFromEnv discarded a valid common CA after an invalid specific CA")
 	}
 }
 
@@ -172,6 +158,37 @@ func TestNewOTLPMetricHTTPClientKeepsValidCAWithInvalidMetricClientCertificate(t
 	}
 }
 
+func TestNewOTLPMetricHTTPClientFallsBackToValidCommonTLS(t *testing.T) {
+	commonCertificate, commonKey := writeCertificatePair(t, "common")
+	invalidCertificate := filepath.Join(t.TempDir(), "invalid-certificate.pem")
+	if err := os.WriteFile(invalidCertificate, []byte("not PEM"), 0o600); err != nil {
+		t.Fatalf("os.WriteFile invalid certificate: %v", err)
+	}
+	invalidKey := filepath.Join(t.TempDir(), "invalid-key.pem")
+	if err := os.WriteFile(invalidKey, []byte("not PEM"), 0o600); err != nil {
+		t.Fatalf("os.WriteFile invalid key: %v", err)
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", commonCertificate)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", invalidCertificate)
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", commonCertificate)
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", commonKey)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE", invalidCertificate)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY", invalidKey)
+
+	client := newOTLPMetricHTTPClient(time.Second)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport type = %T, want *http.Transport", client.Transport)
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.RootCAs == nil {
+		t.Fatal("invalid metric CA discarded valid common CA")
+	}
+	if len(transport.TLSClientConfig.Certificates) != 1 {
+		t.Fatalf("len(Certificates) = %d, want valid common client certificate", len(transport.TLSClientConfig.Certificates))
+	}
+}
+
 func TestReadFileFollowsAbsoluteSymlinks(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.pem")
@@ -226,15 +243,4 @@ func writeCertificatePair(t *testing.T, name string) (certificatePath, keyPath s
 		t.Fatalf("os.WriteFile key: %v", err)
 	}
 	return certificatePath, keyPath
-}
-
-func mergeEnv(base, extra map[string]string) map[string]string {
-	merged := make(map[string]string, len(base)+len(extra))
-	for key, value := range base {
-		merged[key] = value
-	}
-	for key, value := range extra {
-		merged[key] = value
-	}
-	return merged
 }
