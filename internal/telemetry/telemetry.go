@@ -78,16 +78,18 @@ func New(ctx context.Context, cfg config.Config) (*Emitter, error) {
 	if !OTLPConfigured() {
 		return NewWithExporters(cfg, newStdoutExporter(), sdkmetric.NewManualReader())
 	}
+	logHTTP := newOTLPLogHTTPClient(cfg.ExportTimeout)
 	logExp, err := otlploghttp.New(ctx,
 		otlploghttp.WithRetry(retryConfig(cfg)),
-		otlploghttp.WithTimeout(cfg.ExportTimeout),
+		otlploghttp.WithHTTPClient(logHTTP),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("otlp log exporter: %w", err)
 	}
+	metricHTTP := newOTLPMetricHTTPClient(cfg.ExportTimeout)
 	metricExp, err := otlpmetrichttp.New(ctx,
 		otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig(retryConfig(cfg))),
-		otlpmetrichttp.WithTimeout(cfg.ExportTimeout),
+		otlpmetrichttp.WithHTTPClient(metricHTTP),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("otlp metric exporter: %w", err)
