@@ -8,15 +8,43 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestNewOTLPHTTPClientDoesNotInheritDefaultTransportTLSWeakening(t *testing.T) {
+	originalTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	http.DefaultTransport = &http.Transport{
+		TLSClientConfig: &tls.Config{ // #nosec G402
+			InsecureSkipVerify: true,
+			RootCAs:            x509.NewCertPool(),
+			Certificates:       []tls.Certificate{{}},
+			ServerName:         "inherited.example",
+			VerifyConnection:   func(tls.ConnectionState) error { return nil },
+		},
+	}
+
+	client := newOTLPHTTPClient(time.Second, nil, nil, nil)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport type = %T, want *http.Transport", client.Transport)
+	}
+	if transport.TLSClientConfig != nil {
+		t.Fatalf("TLSClientConfig = %+v, want no inherited TLS settings", transport.TLSClientConfig)
+	}
+	if transport.DialTLSContext != nil {
+		t.Fatal("DialTLSContext inherited from http.DefaultTransport")
+	}
+}
 
 func TestFirstCompletePairDoesNotMixScopes(t *testing.T) {
 	const (
@@ -69,7 +97,7 @@ func TestFirstCompletePairDoesNotMixScopes(t *testing.T) {
 	}
 }
 
-func TestLoadOTLPTLSIsAllOrNothing(t *testing.T) {
+func TestLoadOTLPTLSKeepsIndependentlyValidComponents(t *testing.T) {
 	clientCertificate, clientKey := writeCertificatePair(t, "client")
 	invalidCA := filepath.Join(t.TempDir(), "invalid-ca.pem")
 	if err := os.WriteFile(invalidCA, []byte("not PEM"), 0o600); err != nil {
@@ -88,15 +116,60 @@ func TestLoadOTLPTLSIsAllOrNothing(t *testing.T) {
 		t.Setenv("TEST_CERTIFICATE", invalidCA)
 		t.Setenv("TEST_CLIENT_CERTIFICATE", clientCertificate)
 		t.Setenv("TEST_CLIENT_KEY", clientKey)
-		assertNoTLS(t, certificateKeys, clientCertificateKeys, clientKeyKeys)
+		rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
+		if rootCAs != nil {
+			t.Error("rootCAs is not nil")
+		}
+		if len(certificates) != 1 {
+			t.Fatalf("len(certificates) = %d, want 1", len(certificates))
+		}
+		if !configured {
+			t.Error("tlsConfigured = false, want true")
+		}
 	})
 
 	t.Run("valid CA with invalid client certificate", func(t *testing.T) {
 		t.Setenv("TEST_CERTIFICATE", clientCertificate)
 		t.Setenv("TEST_CLIENT_CERTIFICATE", clientCertificate)
 		t.Setenv("TEST_CLIENT_KEY", invalidKey)
-		assertNoTLS(t, certificateKeys, clientCertificateKeys, clientKeyKeys)
+		rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
+		if rootCAs == nil {
+			t.Error("rootCAs is nil")
+		}
+		if len(certificates) != 0 {
+			t.Errorf("len(certificates) = %d, want 0", len(certificates))
+		}
+		if !configured {
+			t.Error("tlsConfigured = false, want true")
+		}
 	})
+}
+
+func TestNewOTLPMetricHTTPClientKeepsValidCAWithInvalidMetricClientCertificate(t *testing.T) {
+	clientCertificate, _ := writeCertificatePair(t, "client")
+	invalidKey := filepath.Join(t.TempDir(), "invalid-key.pem")
+	if err := os.WriteFile(invalidKey, []byte("not PEM"), 0o600); err != nil {
+		t.Fatalf("os.WriteFile invalid key: %v", err)
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", clientCertificate)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE", clientCertificate)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY", invalidKey)
+
+	client := newOTLPMetricHTTPClient(time.Second)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport type = %T, want *http.Transport", client.Transport)
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.RootCAs == nil {
+		t.Fatal("valid CA was discarded with invalid metric client certificate")
+	}
+	if len(transport.TLSClientConfig.Certificates) != 0 {
+		t.Fatalf("len(Certificates) = %d, want 0", len(transport.TLSClientConfig.Certificates))
+	}
 }
 
 func TestReadFileFollowsAbsoluteSymlinks(t *testing.T) {
@@ -117,20 +190,6 @@ func TestReadFileFollowsAbsoluteSymlinks(t *testing.T) {
 	}
 	if !bytes.Equal(got, contents) {
 		t.Fatalf("readFile symlink = %q, want %q", got, contents)
-	}
-}
-
-func assertNoTLS(t *testing.T, certificateKeys, clientCertificateKeys, clientKeyKeys []string) {
-	t.Helper()
-	rootCAs, certificates, configured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
-	if rootCAs != nil {
-		t.Error("rootCAs is not nil")
-	}
-	if len(certificates) != 0 {
-		t.Errorf("len(certificates) = %d, want 0", len(certificates))
-	}
-	if configured {
-		t.Error("tlsConfigured = true, want false")
 	}
 }
 

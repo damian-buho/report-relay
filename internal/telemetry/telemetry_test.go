@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	sdklog "go.opentelemetry.io/otel/sdk/log"
@@ -334,6 +335,78 @@ func TestAnExportOutlivingTheAttemptDeadlineDeliversTheBatch(t *testing.T) {
 	}
 	if !collector.received("deprecation") {
 		t.Errorf("attempts = %d, no accepted upload carried the report", collector.attempts)
+	}
+}
+
+func TestAMetricExportOutlivingTheAttemptDeadlineRetriesWithinBudget(t *testing.T) {
+	var mu sync.Mutex
+	metricAttempts := 0
+	releaseFirst := make(chan struct{})
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/metrics" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		mu.Lock()
+		metricAttempts++
+		attempt := metricAttempts
+		mu.Unlock()
+		if attempt == 1 {
+			<-releaseFirst
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer func() {
+		close(releaseFirst)
+		endpoint.Close()
+	}()
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", endpoint.URL+"/v1/metrics")
+	t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_INSECURE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY", "")
+
+	attemptTimeout := 50 * time.Millisecond
+	maxElapsed := 5 * time.Second
+	metricExp, err := otlpmetrichttp.New(context.Background(),
+		otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{
+			Enabled:         true,
+			InitialInterval: 50 * time.Millisecond,
+			MaxInterval:     100 * time.Millisecond,
+			MaxElapsedTime:  maxElapsed,
+		}),
+		otlpmetrichttp.WithHTTPClient(newOTLPMetricHTTPClient(attemptTimeout)),
+	)
+	if err != nil {
+		t.Fatalf("otlpmetrichttp.New: %v", err)
+	}
+	reader := sdkmetric.NewPeriodicReader(metricExp, sdkmetric.WithTimeout(maxElapsed))
+	meterProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { _ = meterProvider.Shutdown(context.Background()) }()
+
+	counter, err := meterProvider.Meter("report-relay-test").Int64Counter("test.retry")
+	if err != nil {
+		t.Fatalf("Int64Counter: %v", err)
+	}
+	counter.Add(context.Background(), 1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), maxElapsed+time.Second)
+	defer cancel()
+	if err := meterProvider.ForceFlush(ctx); err != nil {
+		t.Fatalf("ForceFlush: %v", err)
+	}
+	mu.Lock()
+	attempts := metricAttempts
+	mu.Unlock()
+	if attempts < 2 {
+		t.Fatalf("attempts = %d, want a retry after the per-attempt deadline", attempts)
 	}
 }
 

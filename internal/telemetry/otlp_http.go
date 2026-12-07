@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -39,16 +40,20 @@ func newOTLPMetricHTTPClient(timeout time.Duration) *http.Client {
 func newOTLPHTTPClient(timeout time.Duration, certificateKeys, clientCertificateKeys, clientKeyKeys []string) *http.Client {
 	rootCAs, certificates, tlsConfigured := loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys)
 
-	var transport *http.Transport
-	if defaultTransport, ok := http.DefaultTransport.(*http.Transport); ok {
-		transport = defaultTransport.Clone()
-	} else {
-		transport = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
 	}
 	if tlsConfigured {
-		if transport.TLSClientConfig == nil {
-			transport.TLSClientConfig = &tls.Config{}
-		}
+		transport.TLSClientConfig = &tls.Config{}
 		if rootCAs != nil {
 			transport.TLSClientConfig.RootCAs = rootCAs
 		}
@@ -62,13 +67,11 @@ func newOTLPHTTPClient(timeout time.Duration, certificateKeys, clientCertificate
 func loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys []string) (*x509.CertPool, []tls.Certificate, bool) {
 	var rootCAs *x509.CertPool
 	var certificates []tls.Certificate
-	loadFailed := false
 
 	if certificatePath := firstEnv(certificateKeys...); certificatePath != "" {
 		loadedRootCAs, err := readCertPool(certificatePath)
 		if err != nil {
 			otel.Handle(fmt.Errorf("failed to load TLS certificate pool from %s: %w", certificatePath, err))
-			loadFailed = true
 		} else {
 			rootCAs = loadedRootCAs
 		}
@@ -78,15 +81,11 @@ func loadOTLPTLS(certificateKeys, clientCertificateKeys, clientKeyKeys []string)
 		certificate, err := readCertificate(certificatePath, keyPath)
 		if err != nil {
 			otel.Handle(fmt.Errorf("failed to load TLS client certificate from %s and key from %s: %w", certificatePath, keyPath, err))
-			loadFailed = true
 		} else {
 			certificates = []tls.Certificate{certificate}
 		}
 	}
 
-	if loadFailed {
-		return nil, nil, false
-	}
 	return rootCAs, certificates, rootCAs != nil || len(certificates) > 0
 }
 
