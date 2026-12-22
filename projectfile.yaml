@@ -185,7 +185,7 @@ org:
           - url: ssh://git@kiota.ch/b19/ubuntu.git
     operating-system:
       - linux
-    status: experimental
+    status: maintained
     deploy:
       default:
         relay:
