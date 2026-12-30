@@ -5,7 +5,6 @@
 package intake
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -47,10 +46,17 @@ var ErrInvalidReport = errors.New("report failed validation")
 // never heard of it. Per-type validation therefore lives in the bodyHook
 // registry below, and a type with no hook is validated only on the envelope.
 type reportEnvelope struct {
-	Type string          `json:"type"`
-	Age  int64           `json:"age"`
-	URL  string          `json:"url"`
-	Body json.RawMessage `json:"body"`
+	Type string     `json:"type"`
+	Age  int64      `json:"age"`
+	URL  string     `json:"url"`
+	Body reportBody `json:"body"`
+}
+
+type reportBody struct {
+	values    map[string]any
+	present   bool
+	null      bool
+	decodeErr error
 }
 
 // bodyHook validates and annotates one report of its type, after URL redaction. It returns an

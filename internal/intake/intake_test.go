@@ -903,6 +903,24 @@ func TestDecodeRefusesABodyThatIsNotAnObject(t *testing.T) {
 	}
 }
 
+// TestReportingAPIBodyStreamingPreservesNumbersAndReplacement pins the direct body decoder.
+func TestReportingAPIBodyStreamingPreservesNumbersAndReplacement(t *testing.T) {
+	body := []byte(`[{"type":"future","body":{"old":true},"body":123,"body":{"n":1.25,"big":123456789012345678901}}]`)
+	reports, err := Decode(MediaReportingAPI, body, testLimits(), false)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if _, ok := reports[0].Body["old"]; ok {
+		t.Error("a duplicate body field merged instead of replacing the earlier value")
+	}
+	if got := reports[0].Body["n"]; got != json.Number("1.25") {
+		t.Errorf("n = %#v (%T), want json.Number", got, got)
+	}
+	if got := reports[0].Body["big"]; got != json.Number("123456789012345678901") {
+		t.Errorf("big = %#v (%T), want the exact json.Number", got, got)
+	}
+}
+
 func TestDecodeRefusesMalformedLegacyCSPJSON(t *testing.T) {
 	if _, err := Decode(MediaCSPReport, []byte(`{"csp-report":`), testLimits(), false); err == nil {
 		t.Fatal("a truncated legacy body was accepted")

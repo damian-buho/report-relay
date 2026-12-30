@@ -100,3 +100,5 @@ OpenTelemetry relay for the security reports browsers and mail servers send.
   `internal/server/bench_test.go` does ~18k/~38k requests/s (~91k/~193k
   reports/s). Default rate limits (20 rps, burst 40) cap one client far below
   either number.
+- `benchServer` raises `QueueSize` to `1<<20`; OTel SDK `newRing` preallocates
+  one element per slot, so use bounded `-benchtime` for intake comparisons.

@@ -12,6 +12,7 @@ import (
 	"compress/gzip"
 	"container/list"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -330,41 +331,39 @@ func DecodeBody(raw []byte, dst any) error {
 	return nil
 }
 
-// checkShape walks the raw token stream, which costs no allocation and needs no
-// reflection over the decoded value. Keys are counted across the whole body:
-// one body key becomes one log attribute, so the total count is the bound.
+// checkShape walks raw tokens without materializing strings or numbers.
 func checkShape(body []byte, limits Limits) error {
-	dec := json.NewDecoder(bytes.NewReader(body))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(body), json.DefaultOptionsV1())
 	depth := 0
 	keys := 0
 	var stack []frame
 	for {
-		tok, err := dec.Token()
+		tok, err := dec.ReadToken()
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("decode: %w", err)
 		}
-		if delim, ok := tok.(json.Delim); ok {
-			switch delim {
-			case '{', '[':
-				depth++
-				if depth > limits.MaxJSONDepth {
-					return ErrTooDeep
-				}
-				stack = append(stack, frame{object: delim == '{', key: true})
-			case '}', ']':
-				depth = max(0, depth-1) // a close returns the walk to the parent level
-				stack = popFrame(stack)
+		kind := tok.Kind()
+		switch kind {
+		case jsontext.KindBeginObject, jsontext.KindBeginArray:
+			depth++
+			if depth > limits.MaxJSONDepth {
+				return ErrTooDeep
 			}
+			stack = append(stack, frame{object: kind == jsontext.KindBeginObject, key: true})
+			continue
+		case jsontext.KindEndObject, jsontext.KindEndArray:
+			depth = max(0, depth-1)
+			stack = popFrame(stack)
 			continue
 		}
 		top := topFrame(stack)
 		if top == nil || !top.object {
 			continue
 		}
-		if _, ok := tok.(string); ok {
+		if kind == jsontext.KindString {
 			if top.key {
 				keys++
 				if keys > limits.MaxBodyKeys {
