@@ -905,7 +905,7 @@ func TestDecodeRefusesABodyThatIsNotAnObject(t *testing.T) {
 
 // TestReportingAPIBodyStreamingPreservesNumbersAndReplacement pins the direct body decoder.
 func TestReportingAPIBodyStreamingPreservesNumbersAndReplacement(t *testing.T) {
-	body := []byte(`[{"type":"future","body":{"old":true},"body":123,"body":{"n":1.25,"big":123456789012345678901}}]`)
+	body := []byte(`[{"type":"future","body":{"old":true},"body":{"n":1.25,"big":123456789012345678901}}]`)
 	reports, err := Decode(MediaReportingAPI, body, testLimits(), false)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)

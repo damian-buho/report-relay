@@ -5,7 +5,6 @@
 package intake
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -89,34 +88,13 @@ func keepRawType(report *Report, raw string) {
 // UnmarshalJSONFrom decodes a report body directly from the active decoder.
 func (b *reportBody) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	b.values = nil
-	b.present = true
-	b.null = false
-	b.decodeErr = nil
-	kind := dec.PeekKind()
-	if kind == jsontext.KindNull {
-		b.null = true
-		_, err := dec.ReadToken()
-		return err
-	}
-	if kind == jsontext.KindBeginObject {
-		return jsonv2.UnmarshalDecode(dec, &b.values)
-	}
-	raw, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(raw, &b.values); err != nil {
-		b.decodeErr = err
-	}
-	return nil
+	return jsonv2.UnmarshalDecode(dec, &b.values)
 }
 
 func reportingAPIReport(env reportEnvelope, limits guard.Limits, keepQuery bool, keepQueryTypes []string) (Report, error) {
 	body := env.Body.values
-	if !env.Body.present {
+	if body == nil {
 		body = map[string]any{}
-	} else if env.Body.null {
-		body = nil
 	}
 	report := Report{
 		Type:   normalizeType(env.Type),
@@ -128,9 +106,6 @@ func reportingAPIReport(env reportEnvelope, limits guard.Limits, keepQuery bool,
 	}
 	if report.Type == "" {
 		return Report{}, fmt.Errorf("%w: report has no type", ErrNoReports)
-	}
-	if env.Body.decodeErr != nil {
-		return Report{}, fmt.Errorf("decode: %w", env.Body.decodeErr)
 	}
 	keepRawType(&report, env.Type)
 	keep := keepQueryFor(report.Type, keepQuery, keepQueryTypes)

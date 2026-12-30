@@ -53,10 +53,7 @@ type reportEnvelope struct {
 }
 
 type reportBody struct {
-	values    map[string]any
-	present   bool
-	null      bool
-	decodeErr error
+	values map[string]any
 }
 
 // bodyHook validates and annotates one report of its type, after URL redaction. It returns an
