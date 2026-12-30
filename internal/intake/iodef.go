@@ -9,6 +9,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"kiota.ch/damian-buho/report-relay/internal/guard"
@@ -157,12 +158,7 @@ func collectIODEF(current *iodefIncident, stack []string, name, s string) {
 }
 
 func inIODEF(stack []string, parent string) bool {
-	for _, el := range stack {
-		if el == parent {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(stack, parent)
 }
 
 func appendIODEF(list []string, s string) []string {

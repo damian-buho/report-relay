@@ -6,6 +6,7 @@ package intake
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"kiota.ch/damian-buho/report-relay/internal/guard"
@@ -289,9 +290,7 @@ func decodeTLSRPT(body []byte, limits guard.Limits, _ bool, _ []string) ([]Repor
 	}
 	report := base(env.FailureInfo.ResultType)
 	sessions := make(map[string]int64, len(env.FailureInfo.FailingSessions))
-	for result, count := range env.FailureInfo.FailingSessions {
-		sessions[result] = count
-	}
+	maps.Copy(sessions, env.FailureInfo.FailingSessions)
 	report.Body["failing-sessions"] = sessions
 	return []Report{report}, nil
 }
